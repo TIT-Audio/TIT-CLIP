@@ -1,0 +1,183 @@
+name: Build TIT CLIP (VST3)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.id }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: windows,   os: windows-latest }
+          - { id: linux,     os: ubuntu-22.04 }
+          # macOS: una sola máquina (GitHub casi nunca da la de Apple Silicon). Compila universal (arm64 + x86_64) y el paso "Check architectures" comprueba que el binario trae las dos.
+          - { id: mac-x86,   os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    # un fallo de macOS (p. ej. falta de máquinas de GitHub) no tumba el resto del flujo
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev ladspa-sdk libcurl4-openssl-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build -A x64
+
+      - name: Configure (macOS universal arm64 + x86_64)
+        if: runner.os == 'macOS'
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target TITCLIP_VST3 --parallel
+
+      - name: Build AU (solo macOS)
+        if: runner.os == 'macOS'
+        run: cmake --build build --config Release --target TITCLIP_AU --parallel
+
+      # Validador de plugins (solo informa: un fallo aqui no tumba el build)
+      - name: pluginval (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip pv
+          $v = Get-ChildItem -Path build -Recurse -Directory -Filter "*.vst3" | Select-Object -First 1
+          .\pv\pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 120000 $v.FullName
+
+      - name: pluginval (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip -o pv.zip
+          unzip -q pv.zip -d pv
+          v=$(find build -type d -name "*.vst3" | head -1)
+          ./pv/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$v"
+
+      - name: pluginval (Linux)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          curl -L https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip -o pv.zip
+          unzip -q pv.zip -d pv
+          v=$(find build -type d -name "*.vst3" | head -1)
+          xvfb-run -a ./pv/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$v"
+
+      - name: Zip VST3 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = Get-ChildItem -Path build -Recurse -Directory -Filter "*.vst3" | Select-Object -First 1
+          Compress-Archive -Path $v.FullName -DestinationPath "TITCLIP-Windows-VST3.zip"
+
+      - name: Zip VST3 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          v=$(find build -type d -name "*.vst3" | head -1)
+          (cd "$(dirname "$v")" && zip -r -y "$GITHUB_WORKSPACE/TITCLIP-Linux-VST3.zip" "$(basename "$v")")
+
+      - name: "Check architectures (the macOS binary must contain arm64 and x86_64)"
+        if: runner.os == 'macOS'
+        run: |
+          find build -type f \( -path "*.vst3/Contents/MacOS/*" -o -path "*.component/Contents/MacOS/*" \) -print0 | while IFS= read -r -d '' b; do
+            a=$(lipo -archs "$b"); echo "$b: $a"
+            case "$a" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::missing architecture in $b"; exit 1;; esac
+          done
+
+      - name: Zip VST3 + AU (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          v=$(find build -type d -name "*.vst3" | head -1)
+          (cd "$(dirname "$v")" && zip -r -y "$GITHUB_WORKSPACE/TITCLIP-macOS-VST3-${{ matrix.id }}.zip" "$(basename "$v")")
+          a=$(find build -type d -name "*.component" | head -1)
+          (cd "$(dirname "$a")" && zip -r -y "$GITHUB_WORKSPACE/TITCLIP-macOS-AU-${{ matrix.id }}.zip" "$(basename "$a")")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zip-${{ matrix.id }}
+          path: TITCLIP-*.zip
+
+      # Cada sistema sube su zip a la Release en cuanto termina (sin esperar a los demas)
+      - name: Subir a la Release (cada sistema, en cuanto termina)
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir rel
+          for f in TITCLIP-*.zip; do n=$(echo "$f" | sed "s/-${{ matrix.id }}//"); cp "$f" "rel/$n"; done
+          ls -la rel
+          gh release create "v0.1.0" --title "TIT CLIP v0.1.0" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA" 2>/dev/null || true
+          sleep 5
+          gh release upload "v0.1.0" rel/*.zip --clobber
+
+      # Paquete de Windows listo en cuanto termina su build, sin esperar a los Macs (que a veces tardan horas en cola)
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: TITCLIP-Windows
+          path: TITCLIP-Windows-VST3.zip
+
+  # Junta todo en UN solo artefacto / carpeta: Windows + macOS + código fuente
+  package:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zip-*
+          path: TITCLIP
+          merge-multiple: true
+      - name: Quedarse con un solo zip de macOS por formato
+        shell: bash
+        run: |
+          cd TITCLIP
+          for k in VST3 AU; do
+            files=(TITCLIP-macOS-$k-*.zip)
+            if [ -e "${files[0]}" ]; then
+              mv "${files[0]}" "TITCLIP-macOS-$k.zip"
+              rm -f TITCLIP-macOS-$k-*.zip
+            fi
+          done
+          ls -la
+      - name: Source zip
+        run: git archive --format=zip --prefix=TITCLIP/ -o TITCLIP/TITCLIP-source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TITCLIP-all
+          path: TITCLIP/
+      - name: Publish release (cada subida a main actualiza la Release; tambien con un tag v*)
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: TIT CLIP v0.1.0
+          tag_name: v0.1.0
+          body_path: RELEASE_NOTES.md
+          files: TITCLIP/*.zip
+
