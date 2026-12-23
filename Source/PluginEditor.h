@@ -40,7 +40,7 @@ private:
         void refreshMode();
     juce::TextButton bPreset { "Preset" }; juce::String presetName; void showPresetMenu();
     TitClipProcessor& proc; TitClipLook laf; juce::Image bg;
-    Knob drive, thr, out, sat, ceilK;
+    Knob gin, drive, thr, out, sat, ceilK;
     juce::TextButton bAnalog { "ANALOG" }, bDigital { "DIGITAL" };
     juce::ComboBox cbOs, cbType; juce::Label lOs, lType;
     juce::ToggleButton ceilOn { "Ceiling" }, autoGain { "Autogain" };

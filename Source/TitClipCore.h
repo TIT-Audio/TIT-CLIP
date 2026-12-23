@@ -54,6 +54,7 @@ struct AnalogCurve
     }
     float v (float u, bool positive) const
     {
+        if (u <= 0.6f) return u;   // lineal exacto por debajo de 0.6 (sin ruido de interpolacion)
         if (u >= UMAX) return positive ? lutP[N] : lutN[N];
         const float w = std::sqrt (u / UMAX) * N; const int i = (int) w; const float f = w - (float) i; const float* l = positive ? lutP : lutN;
         return l[i] + (l[i + 1] - l[i]) * f;
@@ -112,12 +113,15 @@ struct Clipper
         mode = p.mode; inG = dbToLin (p.inDb); thr = dbToLin (p.thrDb); outG = dbToLin (p.outDb); ceilOn = p.ceilOn && p.mode == Digital; ceil = dbToLin (p.ceilDb);
         if (p.mode == Digital && (p.type != lastType || p.saturator != lastSat)) { digital.build (p.type, p.saturator); lastType = p.type; lastSat = p.saturator; }
     }
-    float process (float x) const
+    float process (float x) const { float g = 1.f; return process (x, g); }
+    // grMax: mayor reduccion (cociente entrada/salida de la curva, sin contar Output) vista hasta ahora; sirve para el medidor GR sin desfase
+    float process (float x, float& grMax) const
     {
         const float a = std::abs (x) * inG, u = a / thr;
         float y;
         if (mode == Analog) y = thr * analog.v (u, x >= 0.f) * (x < 0.f ? -1.f : 1.f);
         else            y = thr * digital.v (u) * (x < 0.f ? -1.f : 1.f);
+        if (a > 1e-3f) grMax = std::max (grMax, a / std::max (std::abs (y), 1e-9f));
         y *= outG;
         if (ceilOn) y = std::clamp (y, -ceil, ceil);
         return y;

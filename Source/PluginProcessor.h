@@ -38,5 +38,5 @@ public:
 private:
     titclip::Clipper clipper;
     std::unique_ptr<juce::dsp::Oversampling<float>> os[4];
-    int maxBlock = 512, curOs = -1; double fs = 48000.0, agInPow = 0.0, agOutPow = 0.0, agDb = 0.0; float lastAg = 1.f;
+    int maxBlock = 512, curOs = -1; double fs = 48000.0, agInPow = 0.0, agOutPow = 0.0, agDb = 0.0; float lastAg = 1.f, lastGin = 1.f;
 };

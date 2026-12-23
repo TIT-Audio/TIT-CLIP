@@ -27,5 +27,11 @@ int main()
     p.outDb = -3.f; p.ceilOn = true; p.ceilDb = -10.f; c.update (p); chk ("ceiling recorta la salida", c.process (1.f), dbToLin (-10.f), 1e-4f);
     p = Params(); p.mode = Analog; p.thrDb = -12.f; c.update (p); chk ("analog thr -12, pico muy alto", c.process (4.f), dbToLin (-12.f) * 0.9955f, 0.003f);
     chk ("analog bajo nivel sin cambio", c.process (0.05f), 0.05f, 1e-5f);
+    {   // GR: por debajo del recorte no hay reduccion; por encima si
+        Clipper k; Params q; q.mode = Digital; q.type = Hard; q.thrDb = 0.f; k.update (q);
+        float gr = 1.f; k.process (0.5f, gr); chk ("GR hard bajo el techo = 0 dB", linToDb (gr), 0.f, 1e-3f);
+        gr = 1.f; k.process (2.f, gr); chk ("GR hard x=2 -> 6 dB", linToDb (gr), 6.02f, 0.05f);
+        q.mode = Analog; q.thrDb = -6.f; k.update (q); gr = 1.f; k.process (0.1f, gr); chk ("GR analog bajo 60 % = 0 dB", linToDb (gr), 0.f, 1e-3f);
+    }
     std::printf (fails ? "\n%d FALLOS\n" : "\ntodo bien\n", fails); return fails != 0;
 }

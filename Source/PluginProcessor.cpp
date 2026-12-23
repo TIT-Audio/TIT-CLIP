@@ -6,11 +6,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitClipProcessor::layout()
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode", StringArray { "Analog", "Digital" }, 0));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "inDb", 1 }, "Drive / Input", NormalisableRange<float> (-12.f, 24.f, 0.1f), 0.f));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "gin", 1 }, "Input", NormalisableRange<float> (-20.f, 20.f, 0.1f), 0.f));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "inDb", 1 }, "Drive / Gain", NormalisableRange<float> (-12.f, 24.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "thrDb", 1 }, "Threshold / Clip level", NormalisableRange<float> (-32.f, 0.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "outDb", 1 }, "Output", NormalisableRange<float> (-12.f, 12.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "type", 1 }, "Clip type", StringArray { "Hard", "Soft Classic", "Soft Pro" }, 1));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "type", 1 }, "Clip type", StringArray { "Hard", "Normal", "Pro" }, 1));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "sat", 1 }, "Saturator", NormalisableRange<float> (0.f, 100.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "ceilOn", 1 }, "Ceiling on", false));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autogain", 1 }, "Autogain", false));
@@ -35,7 +36,7 @@ titclip::Params TitClipProcessor::currentParams() const
 
 void TitClipProcessor::prepareToPlay (double sr, int block)
 {
-    fs = sr; agInPow = agOutPow = 0.0; agDb = 0.0; lastAg = 1.f;
+    fs = sr; agInPow = agOutPow = 0.0; agDb = 0.0; lastAg = 1.f; lastGin = 1.f;
     maxBlock = juce::jmax (64, block); curOs = -1;
     for (auto& o : os) { o->reset(); o->initProcessing ((size_t) maxBlock); }
 }
@@ -47,23 +48,29 @@ void TitClipProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuff
     clipper.update (currentParams());
     const int idx = (int) apvts.getRawParameterValue ("os")->load();   // 0 = sin sobremuestreo, 1..4 = 2x..16x
     if (idx != curOs) { curOs = idx; if (idx > 0) os[idx - 1]->reset(); setLatencySamples (idx > 0 ? juce::roundToInt (os[idx - 1]->getLatencyInSamples()) : 0); }
-    inPeak = b.getMagnitude (0, n);
     double pre = 0.0; for (int c = 0; c < nc; ++c) { const double r = (double) b.getRMSLevel (c, 0, n); pre += r * r; } pre /= nc;   // el Autogain escucha ANTES de Drive/Input
+    {   // Input general (entra a todo el plugin: medidor IN, Drive y recorte). El Autogain escucha antes, asi que no lo anula
+        const float gi = juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("gin")->load());
+        if (std::abs (gi - 1.f) > 1.0e-6f || std::abs (lastGin - 1.f) > 1.0e-6f) b.applyGainRamp (0, n, lastGin, gi);
+        lastGin = gi;
+    }
+    inPeak = b.getMagnitude (0, n);
+    float grMax = 1.f;
     for (int start = 0; start < n; start += maxBlock)
     {
         const int len = juce::jmin (maxBlock, n - start);
         juce::dsp::AudioBlock<float> blk (b.getArrayOfWritePointers(), (size_t) nc, (size_t) start, (size_t) len);
-        if (idx == 0) { for (int c = 0; c < nc; ++c) { float* d = blk.getChannelPointer ((size_t) c); for (int i = 0; i < len; ++i) d[i] = clipper.process (d[i]); } }
+        if (idx == 0) { for (int c = 0; c < nc; ++c) { float* d = blk.getChannelPointer ((size_t) c); for (int i = 0; i < len; ++i) d[i] = clipper.process (d[i], grMax); } }
         else
         {
             auto up = os[idx - 1]->processSamplesUp (blk);
-            for (size_t c = 0; c < up.getNumChannels(); ++c) { float* d = up.getChannelPointer (c); for (size_t i = 0; i < up.getNumSamples(); ++i) d[i] = clipper.process (d[i]); }
+            for (size_t c = 0; c < up.getNumChannels(); ++c) { float* d = up.getChannelPointer (c); for (size_t i = 0; i < up.getNumSamples(); ++i) d[i] = clipper.process (d[i], grMax); }
             os[idx - 1]->processSamplesDown (blk);
         }
     }
     const float o = b.getMagnitude (0, n); outPeak = o;
     const auto pp = currentParams();
-    clipDb = juce::jmax (0.f, titclip::linToDb (inPeak.load() * titclip::dbToLin (pp.inDb)) - titclip::linToDb (o / juce::jmax (1e-6f, titclip::dbToLin (pp.outDb))));
+    clipDb = titclip::linToDb (grMax);   // medido muestra a muestra dentro de la curva, sin desfase por la latencia del sobremuestreo
     {   // Autogain: lleva la potencia de salida (sin contar la ruleta Output) a la de entrada, medidas en ~2 s; apagado = ganancia 1
         double post = 0.0; for (int c = 0; c < nc; ++c) { const double r = (double) b.getRMSLevel (c, 0, n); post += r * r; } post /= nc;
         const double og = (double) titclip::dbToLin (pp.outDb); post /= (og * og);

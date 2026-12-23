@@ -55,7 +55,7 @@ TitClipEditor::TitClipEditor (TitClipProcessor& p) : AudioProcessorEditor (&p), 
     setLookAndFeel (&laf);
     addAndMakeVisible (content); content.onPaint = [this] (juce::Graphics& g) { paintContent (g); };
     bg = juce::ImageCache::getFromMemory (BinaryData::bg_v1_jpg, BinaryData::bg_v1_jpgSize);
-    addKnob (drive, "inDb", "DRIVE", " dB", 1); addKnob (thr, "thrDb", "THRESHOLD", " dB", 1); addKnob (out, "outDb", "OUTPUT", " dB", 1);
+    addKnob (gin, "gin", "IN", " dB", 1); addKnob (drive, "inDb", "DRIVE", " dB", 1); addKnob (thr, "thrDb", "THRESHOLD", " dB", 1); addKnob (out, "outDb", "OUTPUT", " dB", 1);
     addKnob (sat, "sat", "SATURATOR", " %", 0); addKnob (ceilK, "ceilDb", "CEILING", " dB", 1);
     ceilK.s.setSliderStyle (juce::Slider::LinearHorizontal); ceilK.s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 18); ceilK.s.setColour (juce::Slider::trackColourId, kPink); ceilK.s.setColour (juce::Slider::thumbColourId, juce::Colours::white);
     auto modeBtn = [this] (juce::TextButton& b, int m)
@@ -66,7 +66,7 @@ TitClipEditor::TitClipEditor (TitClipProcessor& p) : AudioProcessorEditor (&p), 
         content.addAndMakeVisible (b);
     };
     modeBtn (bAnalog, 0); modeBtn (bDigital, 1);
-    cbOs.addItemList ({ "Off", "2x", "4x", "8x", "16x" }, 1); cbType.addItemList ({ "Hard clip", "Soft clip Classic", "Soft clip Pro" }, 1);
+    cbOs.addItemList ({ "Off", "2x", "4x", "8x", "16x" }, 1); cbType.addItemList ({ "Hard", "Normal", "Pro" }, 1);
     for (auto* c : { &cbOs, &cbType }) { c->setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xcc101016)); c->setColour (juce::ComboBox::textColourId, juce::Colours::white); c->setColour (juce::ComboBox::outlineColourId, juce::Colour (0x55ffffff)); c->setColour (juce::ComboBox::arrowColourId, kPink); content.addAndMakeVisible (*c); }
     lOs.setText ("OVERSAMPLING", juce::dontSendNotification); lType.setText ("CLIP TYPE", juce::dontSendNotification);
     for (auto* l : { &lOs, &lType }) { l->setFont (juce::FontOptions (12.f, juce::Font::bold)); l->setColour (juce::Label::textColourId, juce::Colours::white); content.addAndMakeVisible (*l); }
@@ -88,7 +88,7 @@ void TitClipEditor::refreshMode()
     if (m == shownMode) return;
     shownMode = m; const bool dig = m == 1;
     bAnalog.setToggleState (! dig, juce::dontSendNotification); bDigital.setToggleState (dig, juce::dontSendNotification);
-    drive.l.setText (dig ? "INPUT" : "DRIVE", juce::dontSendNotification); thr.l.setText (dig ? "CLIP LEVEL" : "THRESHOLD", juce::dontSendNotification);
+    drive.l.setText (dig ? "GAIN" : "DRIVE", juce::dontSendNotification); thr.l.setText (dig ? "CLIP LEVEL" : "THRESHOLD", juce::dontSendNotification);
     for (auto* c : { (juce::Component*) &sat.s, (juce::Component*) &sat.l, (juce::Component*) &ceilK.s, (juce::Component*) &ceilK.l, (juce::Component*) &cbType, (juce::Component*) &lType, (juce::Component*) &ceilOn })
         c->setEnabled (dig), c->setAlpha (dig ? 1.f : 0.35f);
     content.repaint();
@@ -155,8 +155,8 @@ void TitClipEditor::resized()
     r.removeFromTop (8);
     panelMain = mid; panelOpt = r;
     auto place = [] (Knob& k, juce::Rectangle<int> b) { k.l.setBounds (b.removeFromTop (18)); k.s.setBounds (b); };
-    auto m = panelMain.reduced (10, 6); m.removeFromTop (18); const int w = m.getWidth() / 4;
-    place (drive, m.removeFromLeft (w)); place (thr, m.removeFromLeft (w)); place (sat, m.removeFromLeft (w)); place (out, m);
+    auto m = panelMain.reduced (10, 6); m.removeFromTop (18); const int w = m.getWidth() / 5;
+    place (gin, m.removeFromLeft (w)); place (drive, m.removeFromLeft (w)); place (thr, m.removeFromLeft (w)); place (sat, m.removeFromLeft (w)); place (out, m);
     auto o = panelOpt.reduced (14, 6); o.removeFromTop (18);
     auto modes = o.removeFromLeft (110); bAnalog.setBounds (modes.removeFromTop (modes.getHeight() / 2).reduced (0, 4)); bDigital.setBounds (modes.reduced (0, 4));
     o.removeFromLeft (10);
