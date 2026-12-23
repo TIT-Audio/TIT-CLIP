@@ -43,9 +43,9 @@ private:
     Knob drive, thr, out, sat, ceilK;
     juce::TextButton bAnalog { "ANALOG" }, bDigital { "DIGITAL" };
     juce::ComboBox cbOs, cbType; juce::Label lOs, lType;
-    juce::ToggleButton ceilOn { "Ceiling" };
+    juce::ToggleButton ceilOn { "Ceiling" }, autoGain { "Autogain" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> osA, typeA;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ceilA;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ceilA, agA;
     juce::Rectangle<int> curveArea, meterArea, panelMain, panelOpt;
     titclip::Clipper curveClip; int shownMode = -1;
     float inShown = -60.f, outShown = -60.f, grShown = 0.f;

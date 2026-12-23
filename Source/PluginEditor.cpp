@@ -41,6 +41,9 @@ TitClipEditor::TitClipEditor (TitClipProcessor& p) : AudioProcessorEditor (&p), 
     typeA = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, "type", cbType);
     ceilOn.setColour (juce::ToggleButton::textColourId, juce::Colours::white); ceilOn.setColour (juce::ToggleButton::tickColourId, kPink); content.addAndMakeVisible (ceilOn);
     ceilA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "ceilOn", ceilOn);
+    autoGain.setColour (juce::ToggleButton::textColourId, juce::Colours::white); autoGain.setColour (juce::ToggleButton::tickColourId, kPink); content.addAndMakeVisible (autoGain);
+    autoGain.setTooltip ("Autogain: matches the output level to the input level (listens before Drive/Input; the Output knob stays on top)");
+    agA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "autogain", autoGain);
     content.addAndMakeVisible (bPreset); bPreset.onClick = [this] { showPresetMenu(); };
     setResizeLimits (608, 368, 1520, 920); setResizable (true, true); if (auto* c = getConstrainer()) c->setFixedAspectRatio (760.0 / 460.0);
     setSize (760, 460); refreshMode(); startTimerHz (30);
@@ -106,12 +109,13 @@ void TitClipEditor::resized()
     auto m = panelMain.reduced (10, 6); m.removeFromTop (18); const int w = m.getWidth() / 4;
     place (drive, m.removeFromLeft (w)); place (thr, m.removeFromLeft (w)); place (sat, m.removeFromLeft (w)); place (out, m);
     auto o = panelOpt.reduced (14, 6); o.removeFromTop (18);
-    auto modes = o.removeFromLeft (150); bAnalog.setBounds (modes.removeFromTop (modes.getHeight() / 2).reduced (0, 4)); bDigital.setBounds (modes.reduced (0, 4));
+    auto modes = o.removeFromLeft (110); bAnalog.setBounds (modes.removeFromTop (modes.getHeight() / 2).reduced (0, 4)); bDigital.setBounds (modes.reduced (0, 4));
     o.removeFromLeft (10);
-    auto c1 = o.removeFromLeft (150); lOs.setBounds (c1.removeFromTop (16)); cbOs.setBounds (c1.removeFromTop (28)); 
+    auto c1 = o.removeFromLeft (110); lOs.setBounds (c1.removeFromTop (16)); cbOs.setBounds (c1.removeFromTop (28)); 
     o.removeFromLeft (10);
-    auto c2 = o.removeFromLeft (170); lType.setBounds (c2.removeFromTop (16)); cbType.setBounds (c2.removeFromTop (28));
+    auto c2 = o.removeFromLeft (150); lType.setBounds (c2.removeFromTop (16)); cbType.setBounds (c2.removeFromTop (28));
     o.removeFromLeft (10);
+    autoGain.setBounds (o.removeFromLeft (100).removeFromTop (24).translated (0, 16)); o.removeFromLeft (10);
     ceilOn.setBounds (o.removeFromTop (24)); ceilK.l.setBounds ({}); ceilK.s.setBounds (o.removeFromTop (28).withTrimmedRight (0));
 }
 

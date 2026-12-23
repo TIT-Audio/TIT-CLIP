@@ -13,6 +13,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitClipProcessor::layout()
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "type", 1 }, "Clip type", StringArray { "Hard", "Soft Classic", "Soft Pro" }, 1));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "sat", 1 }, "Saturator", NormalisableRange<float> (0.f, 100.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "ceilOn", 1 }, "Ceiling on", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autogain", 1 }, "Autogain", false));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "ceilDb", 1 }, "Ceiling", NormalisableRange<float> (-24.f, 0.f, 0.1f), 0.f));
     return { p.begin(), p.end() };
 }
@@ -32,8 +33,9 @@ titclip::Params TitClipProcessor::currentParams() const
     p.ceilOn = g ("ceilOn") > 0.5f; p.ceilDb = g ("ceilDb"); return p;
 }
 
-void TitClipProcessor::prepareToPlay (double, int block)
+void TitClipProcessor::prepareToPlay (double sr, int block)
 {
+    fs = sr; agInPow = agOutPow = 0.0; agDb = 0.0; lastAg = 1.f;
     maxBlock = juce::jmax (64, block); curOs = -1;
     for (auto& o : os) { o->reset(); o->initProcessing ((size_t) maxBlock); }
 }
@@ -46,6 +48,7 @@ void TitClipProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuff
     const int idx = (int) apvts.getRawParameterValue ("os")->load();   // 0 = sin sobremuestreo, 1..4 = 2x..16x
     if (idx != curOs) { curOs = idx; if (idx > 0) os[idx - 1]->reset(); setLatencySamples (idx > 0 ? juce::roundToInt (os[idx - 1]->getLatencyInSamples()) : 0); }
     inPeak = b.getMagnitude (0, n);
+    double pre = 0.0; for (int c = 0; c < nc; ++c) { const double r = (double) b.getRMSLevel (c, 0, n); pre += r * r; } pre /= nc;   // el Autogain escucha ANTES de Drive/Input
     for (int start = 0; start < n; start += maxBlock)
     {
         const int len = juce::jmin (maxBlock, n - start);
@@ -59,7 +62,22 @@ void TitClipProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuff
         }
     }
     const float o = b.getMagnitude (0, n); outPeak = o;
-    clipDb = juce::jmax (0.f, titclip::linToDb (inPeak.load() * titclip::dbToLin (currentParams().inDb)) - titclip::linToDb (o / juce::jmax (1e-6f, titclip::dbToLin (currentParams().outDb))));
+    const auto pp = currentParams();
+    clipDb = juce::jmax (0.f, titclip::linToDb (inPeak.load() * titclip::dbToLin (pp.inDb)) - titclip::linToDb (o / juce::jmax (1e-6f, titclip::dbToLin (pp.outDb))));
+    {   // Autogain: lleva la potencia de salida (sin contar la ruleta Output) a la de entrada, medidas en ~2 s; apagado = ganancia 1
+        double post = 0.0; for (int c = 0; c < nc; ++c) { const double r = (double) b.getRMSLevel (c, 0, n); post += r * r; } post /= nc;
+        const double og = (double) titclip::dbToLin (pp.outDb); post /= (og * og);
+        const double a2 = std::exp (-(double) n / (fs * 2.0));
+        agInPow = a2 * agInPow + (1.0 - a2) * pre; agOutPow = a2 * agOutPow + (1.0 - a2) * post;
+        const bool on = apvts.getRawParameterValue ("autogain")->load() > 0.5f;
+        const double target = (on && agInPow > 1.0e-8 && agOutPow > 1.0e-10) ? std::clamp (10.0 * std::log10 (agInPow / agOutPow), -24.0, 24.0) : 0.0;
+        agDb += (target - agDb) * (1.0 - std::exp (-(double) n / (fs * 0.3)));
+        if (! on && std::abs (agDb) < 0.01) agDb = 0.0;
+        const float g1 = juce::Decibels::decibelsToGain ((float) agDb);
+        if (std::abs (g1 - lastAg) > 1.0e-6f || std::abs (g1 - 1.f) > 1.0e-6f) b.applyGainRamp (0, n, lastAg, g1);
+        lastAg = g1;
+    }
+    outPeak = b.getMagnitude (0, n);   // el medidor OUT muestra lo que sale de verdad (con Autogain y Output)
 }
 
 juce::AudioProcessorEditor* TitClipProcessor::createEditor() { return new TitClipEditor (*this); }
