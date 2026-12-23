@@ -79,7 +79,7 @@ TitClipEditor::TitClipEditor (TitClipProcessor& p) : AudioProcessorEditor (&p), 
     agA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "autogain", autoGain);
     content.addAndMakeVisible (bPreset); bPreset.onClick = [this] { showPresetMenu(); };
     setResizeLimits (608, 368, 1520, 920); setResizable (true, true); if (auto* c = getConstrainer()) c->setFixedAspectRatio (760.0 / 460.0);
-    loadView(); setSize (760, 460); refreshMode(); startTimerHz (30);
+    loadView(); setSize (760, 460); refreshMode(); ceilK.s.setVisible (shownMode == 1 && proc.apvts.getRawParameterValue ("ceilOn")->load() > 0.5f); startTimerHz (30);
 }
 
 void TitClipEditor::refreshMode()
@@ -94,7 +94,7 @@ void TitClipEditor::refreshMode()
     content.repaint();
 }
 
-void TitClipEditor::timerCallback() { refreshMode(); content.repaint (curveArea.getUnion (meterArea).expanded (6)); }
+void TitClipEditor::timerCallback() { refreshMode(); { const bool show = shownMode == 1 && proc.apvts.getRawParameterValue ("ceilOn")->load() > 0.5f; if (ceilK.s.isVisible() != show) ceilK.s.setVisible (show); } content.repaint (curveArea.getUnion (meterArea).expanded (6)); }
 
 void TitClipEditor::showPresetMenu()
 {
