@@ -3,6 +3,39 @@
 
 static const juce::Colour kPink (0xffff2fb0), kPink2 (0xffff7ac0);
 
+juce::File TitClipEditor::viewFile() { return TitClipProcessor::presetDir().getSiblingFile ("TITCLIP.view"); }
+void TitClipEditor::loadView()
+{
+    const auto f = viewFile(); if (! f.existsAsFile()) return;
+    for (auto& ln : juce::StringArray::fromLines (f.loadFileAsString()))
+    {
+        const auto k = ln.upToFirstOccurrenceOf ("=", false, false).trim(), v = ln.fromFirstOccurrenceOf ("=", false, false).trim();
+        if (v.isEmpty()) continue;
+        if (k == "inout") { colIO = juce::Colour ((juce::uint32) v.getHexValue32()); ioCustom = true; }
+        if (k == "gr")    { colGR = juce::Colour ((juce::uint32) v.getHexValue32()); grCustom = true; }
+    }
+}
+void TitClipEditor::saveView()
+{
+    juce::String t; if (ioCustom) t << "inout=" << juce::String::toHexString ((int) colIO.getARGB()) << "\n"; if (grCustom) t << "gr=" << juce::String::toHexString ((int) colGR.getARGB()) << "\n";
+    if (t.isEmpty()) viewFile().deleteFile(); else viewFile().replaceWithText (t);
+}
+
+namespace
+{
+struct ColourBox : public juce::Component, private juce::ChangeListener
+{
+    ColourBox (juce::Colour c, std::function<void (juce::Colour)> cb) : sel (juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders, 4, 4), onPick (std::move (cb))
+    { sel.setCurrentColour (c, juce::dontSendNotification); sel.addChangeListener (this); addAndMakeVisible (sel); setSize (260, 280); }
+    ~ColourBox() override { sel.removeChangeListener (this); }
+    void resized() override { sel.setBounds (getLocalBounds()); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { onPick (sel.getCurrentColour().withAlpha ((juce::uint8) 255)); }
+    juce::ColourSelector sel; std::function<void (juce::Colour)> onPick;
+};
+const juce::uint32 kBarCols[8] = { 0xffff2fb0, 0xff3aa0ff, 0xff39d98a, 0xffffd23f, 0xffff8c42, 0xffff4d4d, 0xffa678ff, 0xffffffff };
+const char* const kBarNames[8] = { "Default", "Blue", "Green", "Yellow", "Orange", "Red", "Violet", "White" };
+}
+
 void TitClipEditor::addKnob (Knob& k, const char* id, const char* text, const char* suffix, int decimals)
 {
     k.s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -46,7 +79,7 @@ TitClipEditor::TitClipEditor (TitClipProcessor& p) : AudioProcessorEditor (&p), 
     agA = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "autogain", autoGain);
     content.addAndMakeVisible (bPreset); bPreset.onClick = [this] { showPresetMenu(); };
     setResizeLimits (608, 368, 1520, 920); setResizable (true, true); if (auto* c = getConstrainer()) c->setFixedAspectRatio (760.0 / 460.0);
-    setSize (760, 460); refreshMode(); startTimerHz (30);
+    loadView(); setSize (760, 460); refreshMode(); startTimerHz (30);
 }
 
 void TitClipEditor::refreshMode()
@@ -73,11 +106,27 @@ void TitClipEditor::showPresetMenu()
     for (int i = 0; i < names.size(); ++i) { del.addItem (300 + i, names[i]); st.addItem (500 + i, names[i], true, names[i] == sp); }
     st.addSeparator(); st.addItem (2, "Factory settings", true, sp.isEmpty());
     m.addSeparator(); m.addSubMenu ("Delete", del, names.size() > 0); m.addSubMenu ("Start with", st);
+    {   juce::PopupMenu cm, io, gr;
+        for (int i = 0; i < 8; ++i)
+        {
+            const juce::String nm = i == 0 ? "Default (pink)" : kBarNames[i]; const juce::String nm2 = i == 0 ? "Default (indigo)" : kBarNames[i];
+            io.addColouredItem (700 + i, nm, juce::Colour (kBarCols[i]), true, i == 0 ? ! ioCustom : (ioCustom && colIO.getARGB() == juce::Colour (kBarCols[i]).getARGB()));
+            gr.addColouredItem (720 + i, nm2, i == 0 ? juce::Colour (0xff4a58d0) : juce::Colour (kBarCols[i]), true, i == 0 ? ! grCustom : (grCustom && colGR.getARGB() == juce::Colour (kBarCols[i]).getARGB()));
+        }
+        io.addItem (708, "Other colour..."); gr.addItem (728, "Other colour...");
+        cm.addSubMenu ("IN / OUT bars", io); cm.addSubMenu ("GR bar", gr); m.addSeparator(); m.addSubMenu ("Bar colours", cm); }
     juce::Component::SafePointer<TitClipEditor> sf (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bPreset), [sf, names] (int r)
     {
         if (sf == nullptr || r == 0) return;
         auto refresh = [sf] { sf->bPreset.setButtonText (sf->presetName.isNotEmpty() ? sf->presetName : "Preset"); sf->resized(); };
+        if (r >= 700 && r < 740)
+        {
+            const bool io = r < 720; const int k = r - (io ? 700 : 720);
+            auto& col = io ? sf->colIO : sf->colGR; auto& cu = io ? sf->ioCustom : sf->grCustom;
+            if (k == 8) { juce::CallOutBox::launchAsynchronously (std::make_unique<ColourBox> (col, [sf, io] (juce::Colour c) { if (sf == nullptr) return; (io ? sf->colIO : sf->colGR) = c; (io ? sf->ioCustom : sf->grCustom) = true; sf->saveView(); sf->content.repaint(); }), sf->bPreset.getScreenBounds(), nullptr); return; }
+            cu = k != 0; col = k == 0 ? (io ? juce::Colour (0xffff2fb0) : juce::Colour (0xff4a58d0)) : juce::Colour (kBarCols[k]); sf->saveView(); sf->content.repaint(); return;
+        }
         if (r == 1)
         {
             auto* w = new juce::AlertWindow ("Save preset", "Name:", juce::MessageBoxIconType::NoIcon);
@@ -159,8 +208,8 @@ void TitClipEditor::paintContent (juce::Graphics& g)
             g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (r, 4.f);
             const float frac = juce::jlimit (0.f, 1.f, (b.v - b.lo) / (b.hi - b.lo));
             const auto fr = r.withWidth (juce::jmax (0.f, r.getWidth() * frac));
-            if (b.isGr) g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1f2470), r.getX(), 0.f, juce::Colour (0xff4a58d0), r.getRight(), 0.f, false));   // añil
-            else        g.setGradientFill (juce::ColourGradient (kPink, r.getX(), 0.f, kPink2, r.getRight(), 0.f, false));
+            if (b.isGr) g.setGradientFill (juce::ColourGradient (grCustom ? colGR.darker (0.5f) : juce::Colour (0xff1f2470), r.getX(), 0.f, colGR, r.getRight(), 0.f, false));   // añil por defecto
+            else        g.setGradientFill (juce::ColourGradient (colIO, r.getX(), 0.f, ioCustom ? colIO.brighter (0.4f) : kPink2, r.getRight(), 0.f, false));
             g.fillRoundedRectangle (fr, 4.f);
             g.setColour (kPink2.withAlpha (0.8f)); g.drawRoundedRectangle (r, 4.f, 1.f);
             g.setFont (9.f);

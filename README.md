@@ -20,7 +20,7 @@ Controles comunes: DRIVE/INPUT, THRESHOLD/CLIP LEVEL, OUTPUT, OVERSAMPLING (el p
 - Both curves were measured from the outside (level ramps through an offline render, one curve per setting) and are close, not identical, to the processors that inspired them. The Classic and Pro shapes are fitted formulas that follow the measured points; Saturator values in between were interpolated.
 - Las dos curvas se han medido desde fuera (rampas de nivel con render offline, una curva por ajuste) y quedan cerca, no idénticas, de los procesadores que las inspiran. Las formas Classic y Pro son fórmulas ajustadas a los puntos medidos; los valores intermedios de Saturator están interpolados.
 - Not measured: how the original ceiling behaves exactly (here it is a plain clamp after the output gain) and the behaviour of the output knob in the analog mode (assumed to be a gain after the curve).
-- The window is resizable (the background is never stretched or moved). Presets: Preset button, top right (save, load, delete, choose the one the plugin starts with).
+- The window is resizable (the background is never stretched or moved). Presets: Preset button, top right (save, load, delete, choose the one the plugin starts with, and "Bar colours" to change the colour of the IN/OUT and GR bars; the colours are remembered).
 - Tested offline (curves against the measurements, gains, ceiling). Only tested on Windows by the author, if at all; macOS and Linux builds are made by GitHub Actions and are untested.
 
 ## Build
