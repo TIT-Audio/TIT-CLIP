@@ -37,8 +37,7 @@ private:
     void timerCallback() override;
     struct Knob { juce::Slider s; juce::Label l; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> a; };
     void addKnob (Knob&, const char* id, const char* text, const char* suffix, int decimals);
-    void drawMeter (juce::Graphics&, juce::Rectangle<int> r, float v, const char* name);
-    void refreshMode();
+        void refreshMode();
     juce::TextButton bPreset { "Preset" }; juce::String presetName; void showPresetMenu();
     TitClipProcessor& proc; TitClipLook laf; juce::Image bg;
     Knob drive, thr, out, sat, ceilK;
@@ -47,7 +46,7 @@ private:
     juce::ToggleButton ceilOn { "Ceiling" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> osA, typeA;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ceilA;
-    juce::Rectangle<int> curveArea, meterIn, meterOut, panelMain, panelOpt;
+    juce::Rectangle<int> curveArea, meterArea, panelMain, panelOpt;
     titclip::Clipper curveClip; int shownMode = -1;
-    float smIn = 0, smOut = 0;
+    float inShown = -60.f, outShown = -60.f, grShown = 0.f;
 };

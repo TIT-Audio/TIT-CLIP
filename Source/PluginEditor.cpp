@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
 
-static const juce::Colour kPink (0xffff2fb0);
+static const juce::Colour kPink (0xffff2fb0), kPink2 (0xffff7ac0);
 
 void TitClipEditor::addKnob (Knob& k, const char* id, const char* text, const char* suffix, int decimals)
 {
@@ -58,7 +58,7 @@ void TitClipEditor::refreshMode()
     content.repaint();
 }
 
-void TitClipEditor::timerCallback() { refreshMode(); content.repaint (curveArea.getUnion (meterIn).getUnion (meterOut).expanded (6)); }
+void TitClipEditor::timerCallback() { refreshMode(); content.repaint (curveArea.getUnion (meterArea).expanded (6)); }
 
 void TitClipEditor::showPresetMenu()
 {
@@ -96,10 +96,12 @@ void TitClipEditor::resized()
     const juce::Rectangle<int> design (0, 0, 760, 460);
     { const int pw = juce::jlimit (70, 170, juce::GlyphArrangement::getStringWidthInt (juce::Font (juce::FontOptions (13.f)), bPreset.getButtonText()) + 24); bPreset.setBounds (760 - 12 - pw, 14, pw, 26); }
     auto r = design.reduced (12); r.removeFromTop (44);
-    auto top = r.removeFromTop (190);
-    meterIn = top.removeFromLeft (70); meterOut = top.removeFromRight (70); curveArea = top.reduced (10, 0);
+    meterArea = r.removeFromTop (110);
     r.removeFromTop (8);
-    panelMain = r.removeFromTop (r.getHeight() * 55 / 100); panelOpt = r;
+    auto mid = r.removeFromTop (180);
+    curveArea = mid.removeFromLeft (250); mid.removeFromLeft (8);
+    r.removeFromTop (8);
+    panelMain = mid; panelOpt = r;
     auto place = [] (Knob& k, juce::Rectangle<int> b) { k.l.setBounds (b.removeFromTop (18)); k.s.setBounds (b); };
     auto m = panelMain.reduced (10, 6); m.removeFromTop (18); const int w = m.getWidth() / 4;
     place (drive, m.removeFromLeft (w)); place (thr, m.removeFromLeft (w)); place (sat, m.removeFromLeft (w)); place (out, m);
@@ -111,17 +113,6 @@ void TitClipEditor::resized()
     auto c2 = o.removeFromLeft (170); lType.setBounds (c2.removeFromTop (16)); cbType.setBounds (c2.removeFromTop (28));
     o.removeFromLeft (10);
     ceilOn.setBounds (o.removeFromTop (24)); ceilK.l.setBounds ({}); ceilK.s.setBounds (o.removeFromTop (28).withTrimmedRight (0));
-}
-
-void TitClipEditor::drawMeter (juce::Graphics& g, juce::Rectangle<int> r, float v, const char* name)
-{
-    g.setColour (juce::Colour (0x30000000)); g.fillRoundedRectangle (r.toFloat(), 8.f);
-    g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 8.f, 1.f);
-    g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (name, r.removeFromTop (20), juce::Justification::centred);
-    r = r.reduced (24, 6); r.removeFromBottom (4);
-    const float db = juce::jlimit (-60.f, 6.f, juce::Decibels::gainToDecibels (v, -60.f)), f = (db + 60.f) / 66.f;
-    g.setColour (juce::Colour (0xff1a1a22)); g.fillRoundedRectangle (r.toFloat(), 3.f);
-    g.setColour (db > 0.f ? juce::Colour (0xffff3030) : kPink); g.fillRoundedRectangle (r.toFloat().withTop (r.getBottom() - f * (float) r.getHeight()), 3.f);
 }
 
 void TitClipEditor::paint (juce::Graphics& g)
@@ -146,8 +137,40 @@ void TitClipEditor::paintContent (juce::Graphics& g)
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (24.f, juce::Font::bold)); g.drawText ("TIT CLIP", 28, 10, 200, 32, juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("Clipper", 140, 14, 200, 32, juce::Justification::centredLeft);
     box (panelMain, "CLIP"); box (panelOpt, "MODE");
-    smIn = juce::jmax (proc.inPeak.load(), smIn * 0.9f); smOut = juce::jmax (proc.outPeak.load(), smOut * 0.9f);
-    drawMeter (g, meterIn, smIn, "IN"); drawMeter (g, meterOut, smOut, "OUT");
+    {   // medidor horizontal como el de TIT COMP: IN, GR y OUT del mismo tamaño; la GR en añil porque es un clipper
+        const float in = juce::Decibels::gainToDecibels (proc.inPeak.load(), -60.f), out = juce::Decibels::gainToDecibels (proc.outPeak.load(), -60.f), gr = proc.clipDb.load();
+        inShown += (in > inShown ? 0.6f : 0.08f) * (in - inShown); outShown += (out > outShown ? 0.6f : 0.08f) * (out - outShown); grShown += (gr > grShown ? 0.5f : 0.12f) * (gr - grShown);
+        const auto m = meterArea.toFloat();
+        g.setColour (juce::Colours::black.withAlpha (0.32f)); g.fillRoundedRectangle (m, 10.f);
+        g.setColour (kPink.withAlpha (0.6f)); g.drawRoundedRectangle (m.reduced (0.5f), 10.f, 1.2f);
+        struct Bar { const char* name; float v, lo, hi; bool isGr; };
+        const Bar bars[3] = { { "IN", inShown, -60.f, 0.f, false }, { "GR", grShown, 0.f, 20.f, true }, { "OUT", outShown, -60.f, 0.f, false } };
+        const float rowH = 30.f, gap = 3.f;
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto& b = bars[i]; const float y = m.getY() + 4.f + (float) i * (rowH + gap);
+            const juce::Rectangle<float> r (m.getX() + 46.f, y, m.getWidth() - 46.f - 88.f, rowH);
+            g.setFont (juce::Font (juce::FontOptions (15.f, juce::Font::bold))); g.setColour (juce::Colours::white);
+            g.drawText (b.name, (int) (m.getX() + 10.f), (int) y, 40, (int) rowH, juce::Justification::centredLeft);
+            g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (r, 4.f);
+            const float frac = juce::jlimit (0.f, 1.f, (b.v - b.lo) / (b.hi - b.lo));
+            const auto fr = r.withWidth (juce::jmax (0.f, r.getWidth() * frac));
+            if (b.isGr) g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1f2470), r.getX(), 0.f, juce::Colour (0xff4a58d0), r.getRight(), 0.f, false));   // añil
+            else        g.setGradientFill (juce::ColourGradient (kPink, r.getX(), 0.f, kPink2, r.getRight(), 0.f, false));
+            g.fillRoundedRectangle (fr, 4.f);
+            g.setColour (kPink2.withAlpha (0.8f)); g.drawRoundedRectangle (r, 4.f, 1.f);
+            g.setFont (9.f);
+            const float marks[] = { 0.f, 2.f, 4.f, 6.f, 8.f, 10.f, 12.f, 14.f, 16.f, 18.f, 20.f }, marksDb[] = { -60.f, -48.f, -36.f, -24.f, -18.f, -12.f, -6.f, -3.f, 0.f };
+            for (int k = 0; k < (b.isGr ? 11 : 9); ++k)
+            {
+                const float v = b.isGr ? marks[k] : marksDb[k], x = r.getX() + r.getWidth() * (v - b.lo) / (b.hi - b.lo);
+                g.setColour (juce::Colours::white.withAlpha (0.28f)); g.drawVerticalLine ((int) x, r.getY() + 2.f, r.getBottom() - 2.f);
+                g.setColour (juce::Colours::white.withAlpha (0.75f)); g.drawText (juce::String ((int) v), (int) (x - 14.f), (int) (r.getBottom() - 11.f), 28, 10, juce::Justification::centred);
+            }
+            g.setFont (juce::Font (juce::FontOptions (14.f, juce::Font::bold))); g.setColour (juce::Colours::white);
+            g.drawText (juce::String (b.v, 1) + " dB", (int) (r.getRight() + 6.f), (int) y, 78, (int) rowH, juce::Justification::centredRight);
+        }
+    }
     // curva de transferencia con los ajustes actuales (eje x: entrada -48..+12 dBFS, eje y: salida)
     g.setColour (juce::Colour (0x40000000)); g.fillRoundedRectangle (curveArea.toFloat(), 8.f);
     g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (curveArea.toFloat().reduced (0.5f), 8.f, 1.f);
