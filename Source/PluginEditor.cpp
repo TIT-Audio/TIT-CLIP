@@ -12,12 +12,13 @@ void TitClipEditor::loadView()
         const auto k = ln.upToFirstOccurrenceOf ("=", false, false).trim(), v = ln.fromFirstOccurrenceOf ("=", false, false).trim();
         if (v.isEmpty()) continue;
         if (k == "inout") { colIO = juce::Colour ((juce::uint32) v.getHexValue32()); ioCustom = true; }
+        if (k == "curve") { colCurve = juce::Colour ((juce::uint32) v.getHexValue32()); curveCustom = true; }
         if (k == "gr")    { colGR = juce::Colour ((juce::uint32) v.getHexValue32()); grCustom = true; }
     }
 }
 void TitClipEditor::saveView()
 {
-    juce::String t; if (ioCustom) t << "inout=" << juce::String::toHexString ((int) colIO.getARGB()) << "\n"; if (grCustom) t << "gr=" << juce::String::toHexString ((int) colGR.getARGB()) << "\n";
+    juce::String t; if (ioCustom) t << "inout=" << juce::String::toHexString ((int) colIO.getARGB()) << "\n"; if (grCustom) t << "gr=" << juce::String::toHexString ((int) colGR.getARGB()) << "\n"; if (curveCustom) t << "curve=" << juce::String::toHexString ((int) colCurve.getARGB()) << "\n";
     if (t.isEmpty()) viewFile().deleteFile(); else viewFile().replaceWithText (t);
 }
 
@@ -33,6 +34,8 @@ struct ColourBox : public juce::Component, private juce::ChangeListener
     juce::ColourSelector sel; std::function<void (juce::Colour)> onPick;
 };
 const juce::uint32 kBarCols[8] = { 0xffff2fb0, 0xff3aa0ff, 0xff39d98a, 0xffffd23f, 0xffff8c42, 0xffff4d4d, 0xffa678ff, 0xffffffff };
+const juce::uint32 kCurveCols[8] = { 0xffffffff, 0xffff2fb0, 0xff3aa0ff, 0xff39d98a, 0xffffd23f, 0xffff8c42, 0xffff4d4d, 0xffa678ff };
+const char* const kCurveNames[8] = { "Default (white)", "Pink", "Blue", "Green", "Yellow", "Orange", "Red", "Violet" };
 const char* const kBarNames[8] = { "Default", "Blue", "Green", "Yellow", "Orange", "Red", "Violet", "White" };
 }
 
@@ -61,7 +64,7 @@ TitClipEditor::TitClipEditor (TitClipProcessor& p) : AudioProcessorEditor (&p), 
     auto modeBtn = [this] (juce::TextButton& b, int m)
     {
         b.setClickingTogglesState (false); b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xcc101016)); b.setColour (juce::TextButton::buttonOnColourId, kPink);
-        b.setColour (juce::TextButton::textColourOffId, juce::Colours::white); b.setColour (juce::TextButton::textColourOnId, juce::Colours::black);
+        b.setColour (juce::TextButton::textColourOffId, juce::Colours::white); b.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
         b.onClick = [this, m] { if (auto* pr = proc.apvts.getParameter ("mode")) { pr->beginChangeGesture(); pr->setValueNotifyingHost (pr->convertTo0to1 ((float) m)); pr->endChangeGesture(); } };
         content.addAndMakeVisible (b);
     };
@@ -114,12 +117,21 @@ void TitClipEditor::showPresetMenu()
             gr.addColouredItem (720 + i, nm2, i == 0 ? juce::Colour (0xff4a58d0) : juce::Colour (kBarCols[i]), true, i == 0 ? ! grCustom : (grCustom && colGR.getARGB() == juce::Colour (kBarCols[i]).getARGB()));
         }
         io.addItem (708, "Other colour..."); gr.addItem (728, "Other colour...");
-        cm.addSubMenu ("IN / OUT bars", io); cm.addSubMenu ("GR bar", gr); m.addSeparator(); m.addSubMenu ("Bar colours", cm); }
+        juce::PopupMenu cv;
+        for (int i = 0; i < 8; ++i) cv.addColouredItem (740 + i, kCurveNames[i], juce::Colour (kCurveCols[i]), true, i == 0 ? ! curveCustom : (curveCustom && colCurve.getARGB() == juce::Colour (kCurveCols[i]).getARGB()));
+        cv.addItem (748, "Other colour...");
+        cm.addSubMenu ("IN / OUT bars", io); cm.addSubMenu ("GR bar", gr); cm.addSubMenu ("Curve line (knee)", cv); m.addSeparator(); m.addSubMenu ("Colours", cm); }
     juce::Component::SafePointer<TitClipEditor> sf (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&bPreset), [sf, names] (int r)
     {
         if (sf == nullptr || r == 0) return;
         auto refresh = [sf] { sf->bPreset.setButtonText (sf->presetName.isNotEmpty() ? sf->presetName : "Preset"); sf->resized(); };
+        if (r >= 740 && r < 750)
+        {
+            const int k = r - 740;
+            if (k == 8) { juce::CallOutBox::launchAsynchronously (std::make_unique<ColourBox> (sf->colCurve, [sf] (juce::Colour c) { if (sf == nullptr) return; sf->colCurve = c; sf->curveCustom = true; sf->saveView(); sf->content.repaint(); }), sf->bPreset.getScreenBounds(), nullptr); return; }
+            sf->curveCustom = k != 0; sf->colCurve = juce::Colour (kCurveCols[k]); sf->saveView(); sf->content.repaint(); return;
+        }
         if (r >= 700 && r < 740)
         {
             const bool io = r < 720; const int k = r - (io ? 700 : 720);
@@ -181,15 +193,15 @@ void TitClipEditor::paint (juce::Graphics& g)
 
 void TitClipEditor::paintContent (juce::Graphics& g)
 {
-    auto box = [&] (juce::Rectangle<int> r, const char* title)
+    auto box = [&] (juce::Rectangle<int> r, const char* title, juce::Colour tc = kPink)
     {
         g.setColour (juce::Colour (0x22000000)); g.fillRoundedRectangle (r.toFloat(), 10.f);
         g.setColour (juce::Colour (0x55ffffff)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 10.f, 1.f);
-        g.setColour (kPink); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (title, r.getX() + 14, r.getY() + 4, r.getWidth() - 28, 16, juce::Justification::centredLeft);
+        g.setColour (tc); g.setFont (juce::FontOptions (12.f, juce::Font::bold)); g.drawText (title, r.getX() + 14, r.getY() + 4, r.getWidth() - 28, 16, juce::Justification::centredLeft);
     };
     g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (24.f, juce::Font::bold)); g.drawText ("TIT CLIP", 28, 10, 200, 32, juce::Justification::centredLeft);
     g.setColour (juce::Colours::white.withAlpha (0.7f)); g.setFont (juce::FontOptions (13.f)); g.drawText ("Clipper", 140, 14, 200, 32, juce::Justification::centredLeft);
-    box (panelMain, "CLIP"); box (panelOpt, "MODE");
+    box (panelMain, "CLIP"); box (panelOpt, "MODE", juce::Colours::white);
     {   // medidor horizontal como el de TIT COMP: IN, GR y OUT del mismo tamaño; la GR en añil porque es un clipper
         const float in = juce::Decibels::gainToDecibels (proc.inPeak.load(), -60.f), out = juce::Decibels::gainToDecibels (proc.outPeak.load(), -60.f), gr = proc.clipDb.load();
         inShown += (in > inShown ? 0.6f : 0.08f) * (in - inShown); outShown += (out > outShown ? 0.6f : 0.08f) * (out - outShown); grShown += (gr > grShown ? 0.5f : 0.12f) * (gr - grShown);
@@ -240,7 +252,7 @@ void TitClipEditor::paintContent (juce::Graphics& g)
         const float inDb = -48.f + 60.f * (float) i / 240.f, x = titclip::dbToLin (inDb), y = std::abs (curveClip.process (x));
         const float px = X (inDb), py = Y (titclip::linToDb (y)); if (first) { path.startNewSubPath (px, py); first = false; } else path.lineTo (px, py);
     }
-    g.setColour (kPink); g.strokePath (path, juce::PathStrokeType (2.2f));
+    g.setColour (colCurve); g.strokePath (path, juce::PathStrokeType (2.2f));
     g.setColour (juce::Colours::white.withAlpha (0.6f)); g.setFont (juce::FontOptions (11.f));
     g.drawText ("0 dB", (int) X (0.f) - 20, (int) a.getBottom() - 14, 40, 12, juce::Justification::centred); g.drawText ("in", (int) a.getRight() - 16, (int) a.getBottom() - 14, 16, 12, juce::Justification::centredRight);
 }

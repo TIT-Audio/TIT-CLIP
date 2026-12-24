@@ -49,7 +49,7 @@ private:
     juce::Rectangle<int> curveArea, meterArea, panelMain, panelOpt;
     titclip::Clipper curveClip; int shownMode = -1;
     // colores de las barras (se guardan en un archivo de la carpeta de datos y se cargan al arrancar)
-    juce::Colour colIO { 0xffff2fb0 }, colGR { 0xff4a58d0 }; bool ioCustom = false, grCustom = false;
+    juce::Colour colIO { 0xffff2fb0 }, colGR { 0xff4a58d0 }, colCurve { 0xffffffff }; bool ioCustom = false, grCustom = false, curveCustom = false;
     static juce::File viewFile(); void loadView(); void saveView();
     float inShown = -60.f, outShown = -60.f, grShown = 0.f;
 };
