@@ -9,11 +9,11 @@ Clipper gratuito y de código abierto con dos modos. El recorte no tiene ataque 
 
 | Mode / Modo | What it does / Qué hace |
 |---|---|
-| **ANALOG** | Smooth clipping curve with a slight difference between the positive and negative half-waves. Unity gain, no colour, below 60 % of the threshold; the output never goes above the threshold. DRIVE adds gain before the curve. / Curva suave con una ligera diferencia entre semiondas positiva y negativa. Ganancia 1 y sin color por debajo del 60 % del umbral; la salida no pasa del umbral. DRIVE añade ganancia antes de la curva. |
+| **ANALOG** | Smooth clipping curve with a slight difference between the positive and negative half-waves. Unity gain, no colour, below 60 % of the threshold; the output never goes above the threshold. Raise IN to drive the signal into the curve. / Curva suave con una ligera diferencia entre semiondas positiva y negativa. Ganancia 1 y sin color por debajo del 60 % del umbral; la salida no pasa del umbral. Sube IN para empujar la señal contra la curva. |
 | **DIGITAL** | **Hard**, **Normal** (reshapes the whole range) and **Pro** (SATURATOR raises the level and squeezes the top range, so signal is louder for the same peak). Optional CEILING after the output gain. / **Hard**, **Normal** (remodela todo el rango) y **Pro** (SATURATOR sube el nivel y comprime la parte alta, así suena más fuerte con el mismo pico). CEILING opcional tras la ganancia de salida. |
 
-Controls shared by both modes: IN (general input, before everything; Autogain listens before it), AUTOGAIN (matches the output level to the input level; it listens before Drive/Input and the Output knob stays on top, as in TIT COMP), DRIVE/INPUT (−12…+24 dB), THRESHOLD/CLIP LEVEL (−32…0 dB), OUTPUT (±12 dB), OVERSAMPLING (Off, 2x, 4x, 8x, 16x; the plugin reports its latency to the host). A graph shows the transfer curve with the current settings.
-Controles comunes: DRIVE/INPUT, THRESHOLD/CLIP LEVEL, OUTPUT, OVERSAMPLING (el plugin informa de su latencia al host). Una gráfica muestra la curva de transferencia con los ajustes actuales.
+Controls shared by both modes: IN (general input, −20…+20 dB, before everything; it works as the drive; Autogain listens before it), AUTOGAIN (matches the output level to the input level; it listens before Drive/Input and the Output knob stays on top, as in TIT COMP), THRESHOLD/CLIP LEVEL (−32…0 dB), OUTPUT (±12 dB), OVERSAMPLING (Off, 2x, 4x, 8x, 16x; the plugin reports its latency to the host). A graph shows the transfer curve with the current settings.
+Controles comunes: IN (entrada general, hace de drive), THRESHOLD/CLIP LEVEL, OUTPUT, OVERSAMPLING (el plugin informa de su latencia al host). Una gráfica muestra la curva de transferencia con los ajustes actuales.
 
 ## Honest limits / Límites
 

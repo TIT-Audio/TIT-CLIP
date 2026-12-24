@@ -7,7 +7,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout TitClipProcessor::layout()
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode", StringArray { "Analog", "Digital" }, 0));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "gin", 1 }, "Input", NormalisableRange<float> (-20.f, 20.f, 0.1f), 0.f));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "inDb", 1 }, "Drive / Gain", NormalisableRange<float> (-12.f, 24.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "thrDb", 1 }, "Threshold / Clip level", NormalisableRange<float> (-32.f, 0.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "outDb", 1 }, "Output", NormalisableRange<float> (-12.f, 12.f, 0.1f), 0.f));
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "os", 1 }, "Oversampling", StringArray { "Off", "2x", "4x", "8x", "16x" }, 2));
@@ -30,7 +29,7 @@ TitClipProcessor::TitClipProcessor()
 titclip::Params TitClipProcessor::currentParams() const
 {
     auto g = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    titclip::Params p; p.mode = (int) g ("mode"); p.inDb = g ("inDb"); p.thrDb = g ("thrDb"); p.outDb = g ("outDb"); p.type = (int) g ("type"); p.saturator = g ("sat");
+    titclip::Params p; p.mode = (int) g ("mode"); p.thrDb = g ("thrDb"); p.outDb = g ("outDb"); p.type = (int) g ("type"); p.saturator = g ("sat");
     p.ceilOn = g ("ceilOn") > 0.5f; p.ceilDb = g ("ceilDb"); return p;
 }
 
